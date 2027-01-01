@@ -137,16 +137,17 @@ Measured on real MONAI `PerceptualLoss(spatial_dims=3, network_type="squeeze", i
 | NVIDIA A40 48 GB (`PyTorch 2.7.1`, BF16) | Coupled 3D Conv + perceptual step | 134.01 ms / 3,959 MiB | **71.95 ms / 2,105 MiB** | **1.86×** (CPU sync **6.54×**) | **-46.8%** | — |
 | NVIDIA V100 32 GB (`PyTorch 2.1.2`, FP16) | Isolated perceptual fwd+bwd | 84.36 ms / 3,540 MiB | **31.51 ms / 1,741 MiB** | **2.68×** | **-50.8%** | `1.49e-8` / cos `1.00000000` |
 
-## 6. Real `AutoencoderKlMaisi` training & frozen-backbone backward (`v0.2.0`)
+## 6. Real `AutoencoderKlMaisi` training & frozen-backbone backward (`v0.2.0`–`v0.2.2`)
 
-Verified on an NVIDIA A40 48 GB (`PyTorch 2.7.1+cu126`, `triton 3.3.1`, `monai 1.5.2`, `save_mem=False`, `12/12` `MaisiResBlock`s + `2` standalone `MaisiGroupNorm3D`s converted, **64/64 CUDA tests passing**):
+Verified on an NVIDIA A40 48 GB (`PyTorch 2.7.1+cu126`, `triton 3.3.1`, `monai 1.5.2`, `save_mem=False`, `12/12` `MaisiResBlock`s + `2` standalone `MaisiGroupNorm3D`s converted, **69/69 CUDA tests passing** in `v0.2.2`, including `torch.utils.checkpoint(..., use_reentrant=False)` and full `torch.compile` `triton_op` coverage):
 
 | Benchmark (`NVIDIA A40`, BF16) | original MONAI eager | `lossless-fast-vol3d` eager | Speedup | Peak VRAM saved | FP32 parity (`32³` deterministic `encode`/`decode`) |
 |:---|---:|---:|---:|---:|:---|
 | `AutoencoderKlMaisi` `96³` `B=1` full training | 1,216.16 ms / 13,892.8 MiB | **279.11 ms / 2,950.6 MiB** | **4.36×** | **-78.8%** | recon `2.66e-5`, param grad `1.50e-7`, cos `0.9999999999` |
 | `AutoencoderKlMaisi` `96³` `B=1` frozen-backbone GroupNorm steering | 1,091.85 ms / 13,456.9 MiB | **209.40 ms / 2,949.9 MiB** | **5.21×** | **-78.1%** | recon `2.66e-5`, GN grad `2.46e-8`, cos `0.9999999999` |
 | `AutoencoderKlMaisi` `96³` `B=1` frozen-backbone input steering (`PolyphaseTrilinear` + persistent-CTA) | 1,118.17 ms / 10,938.1 MiB | **177.42 ms / 2,675.6 MiB** | **6.30×** | **-75.5%** | recon `3.19e-5`, input grad `1.27e-9`, cos `0.9999999999` |
-| `AutoencoderKlMaisi` `160×192×160` `B=1` / `B=2` frozen-backbone input steering | OOM on 48 GB A40 | **952.56 ms / 13,327.6 MiB** (`B=1`); **1,906.53 ms / 26,355.6 MiB** (`B=2`) | Fits 48 GB (`B=2`) | **-73%** vs 80 GB A100 | 66/66 CUDA tests; cold import **0.034 s** (0 `triton`/`inductor`) |
+| `AutoencoderKlMaisi` `160×192×160` `B=1` / `B=2` frozen-backbone input steering | OOM on 48 GB A40 | **952.56 ms / 13,327.6 MiB** (`B=1`); **1,906.53 ms / 26,355.6 MiB** (`B=2`) | Fits 48 GB (`B=2`) | **-73%** vs 80 GB A100 | 69/69 CUDA tests; cold import **0.034 s** (0 `triton`/`inductor`) |
+| `AutoencoderKlMaisi` `160×192×160` `B=1` frozen-decoder `z*` (5 steps, `use_reentrant=False` ckpt baseline) | 10,590.8 ms / 14.08 GiB (ckpt) | **3,579.9 ms / 9.62 GiB** (no ckpt); 4,821.3 ms / 8.47 GiB (ckpt) | **2.96×** (2.20× ckpt) | **-31.7%** (-39.8% ckpt) | Exact SHA-256 weight lock (`Delta_theta = 0`); no-grad `optimize_inference` **3.48×** (`335.2 ms`) |
 | Isolated `ZeroSaveGNSiLUConv3d` (`128ch, 64³`) frozen conv vs full grad | 8.27 ms / 394.1 MiB (full) | **5.38 ms / 341.3 MiB** (frozen) | **1.54×** fwd+bwd | **-13.4%** | 0 backward `_replay` calls (eager & `aot_eager`) |
 
 ## 7. Mechanism figure
