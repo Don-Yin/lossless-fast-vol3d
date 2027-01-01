@@ -52,4 +52,18 @@ Also included: `optimize_inference` (1.16–1.38× faster) and `optimize_percept
 | [Third-party licences](THIRD_PARTY_LICENSES.md) | PyTorch, Triton, MONAI, IXI and MNI152 notices |
 | [Citation](CITATION.cff) | How to cite this software |
 
+## Citation
+
+```bibtex
+@software{yin2027losslessfastvol3d,
+  author    = {Yin, Don},
+  title     = {{lossless-fast-vol3d}: Native NDHWC Triton GroupNorm+SiLU, zero-save-y replay, and exact 27/8 polyphase 3D VAE acceleration},
+  year      = {2027},
+  publisher = {Zenodo},
+  version   = {0.2.1},
+  doi       = {10.5281/zenodo.25865676},
+  url       = {https://github.com/Don-Yin/lossless-fast-vol3d}
+}
+```
+
 Released under the [MIT License](LICENSE).
