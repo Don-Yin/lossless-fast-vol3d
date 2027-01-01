@@ -1,10 +1,10 @@
 # Architecture and mathematical contracts
 
-`lossless-fast-vol3d` (`import lossless_fast_vol3d`) accelerates 3D volumetric variational autoencoders (ResVAE3D and MONAI `AutoencoderKL` / `ResBlock` architectures) by eliminating three structural bottlenecks in stock PyTorch 3D training and inference: layout thrashing between NCDHW and NDHWC, redundant activation storage across `GroupNorm + SiLU + Conv3d`, and post-upsample `3×3×3` decoder convolutions.
+`lossless-fast-vol3d` (`import lossless_fast_vol3d`) accelerates 3D volumetric variational autoencoders (ResVAE3D and MONAI `AutoencoderKL` / `ResBlock` architectures) by eliminating three structural bottlenecks in original PyTorch 3D training and inference: layout thrashing between NCDHW and NDHWC, redundant activation storage across `GroupNorm + SiLU + Conv3d`, and post-upsample `3×3×3` decoder convolutions.
 
-## Why stock 3D VAEs stall on memory and bandwidth
+## Why original 3D VAEs stall on memory and bandwidth
 
-3D convolutions achieve peak throughput on NVIDIA Tensor Cores in physical `NDHWC` (`torch.channels_last_3d`) layout. In stock PyTorch:
+3D convolutions achieve peak throughput on NVIDIA Tensor Cores in physical `NDHWC` (`torch.channels_last_3d`) layout. In original PyTorch:
 
 1. `nn.GroupNorm` and `nn.SiLU` promote mixed-precision activations to FP32 and materialize contiguous `NCDHW` buffers, inserting hundreds of full-volume layout copies per step when combined with `channels_last_3d` convolutions.
 2. Standard autograd saves both the `GroupNorm` input `x` and the post-activation `y = SiLU(GroupNorm(x))` for the following `Conv3d` backward pass. At full spatial resolution (`112³`–`192³`), `GroupNorm` and `SiLU` account for roughly two-thirds of saved activation bytes in eager BF16.
@@ -36,7 +36,7 @@ For every `GroupNorm → SiLU → Conv3d(3×3×3, padding=1)` pair inside a resi
   - odd output index `2i + 1`: `(w_L + w_M, w_R)`
   Taking the 3D tensor product yields 8 phase-grouped `2×2×2` filters (`(8·C_out, C_in/g, 2, 2, 2)`) convolved with `padding=1` on the coarse input. Cropping the 1-voxel boundary halo and interleaving the 8 phases via an injective strided view reproduces `Conv3d(Upsample(x, 2, "nearest"))` identically in real arithmetic while reducing multiply-adds by **27/8 (3.375×)**, avoiding the `8×` upsampled buffer, and eliminating `F.interpolate` from the graph.
 - **Direct-scatter backward**: `_Interleave.backward` scatters `dy` directly into a dense NDHWC gradient tensor `dz` via an injective `as_strided` view and `.copy_()`, avoiding `index_add_` and avoiding runtime `.stride()` calls so PyTorch 2.6/2.7 `torch.compile(fullgraph=True)` traces the backward pass cleanly.
-- **Pre-folded inference mode**: calling `prepare_for_inference(model)` (or `layer.fold_for_inference(dtype=...)`) caches the folded `2×2×2` NDHWC weight tensor as a plain Python attribute rather than a registered buffer, eliminating per-call weight folding during inference while keeping `state_dict()` keys identical to stock `nn.Conv3d`. The cache invalidates automatically on `train(True)`, `load_state_dict`, `.to(...)`, or in-place parameter modification.
+- **Pre-folded inference mode**: calling `prepare_for_inference(model)` (or `layer.fold_for_inference(dtype=...)`) caches the folded `2×2×2` NDHWC weight tensor as a plain Python attribute rather than a registered buffer, eliminating per-call weight folding during inference while keeping `state_dict()` keys identical to original `nn.Conv3d`. The cache invalidates automatically on `train(True)`, `load_state_dict`, `.to(...)`, or in-place parameter modification.
 
 ### 4. Lossless 3D inference engine (`lossless_fast_vol3d.inference`)
 

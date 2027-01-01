@@ -35,7 +35,7 @@ Also included: `optimize_inference` (1.16–1.38× faster) and `optimize_percept
 
 ## Benchmark
 
-![Step time and peak VRAM of vol3d as a share of stock torch.compile for 15 workloads on A100, L40S, L40 and V100 GPUs](docs/assets/vol3d-benchmark.png)
+![Step time and peak VRAM of vol3d as a share of original torch.compile for 15 workloads on A100, L40S, L40 and V100 GPUs](docs/assets/vol3d-benchmark.png)
 
 | GPU (IXI brains) | PyTorch | vol3d mode | vs `torch.compile` | Peak VRAM |
 |:---|:---|:---|---:|---:|
