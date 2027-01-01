@@ -62,6 +62,40 @@ For every `GroupNorm → SiLU → Conv3d(3×3×3, padding=1)` pair inside a resi
 | `align_singleton_grad_strides_()` / `step_optimizer()` | cuDNN/Inductor can return contiguous gradients on singleton-channel weights (`C_in = 1`) whose singleton stride differs from the `channels_last_3d` parameter stride, breaking fused `AdamW` | Updates stride metadata in place with zero copy after verifying all non-singleton strides match identically |
 | `accelerate_3d_vae()` | In-place graph rewrites often break checkpoints, FiLM hooks, gradient checkpointing, or MAISI `MaisiGroupNorm3D` loops | Reuses original `nn.Parameter` objects and `state_dict` keys (`strict=True` bidirectional round-trip); preserves pre-forward/forward/backward hooks and `RemovableHandle` dict identities; converts ResVAE3D, MONAI `AutoencoderKL`, and `AutoencoderKlMaisi` (`MaisiResBlock` + standalone `MaisiGroupNorm3D` when `save_mem=False`); skips `use_checkpoint=True`, `save_mem=True`, and `num_splits > 1`; skips backward `_replay` and 3D `wgrad` automatically whenever `Conv3d` weights are frozen (`not ctx.needs_input_grad[3]`) |
 
+## Full example
+
+Training with `torch.compile`, the MONAI 2.5D perceptual loss, and frozen inference with a CUDA graph. A complete MONAI `AutoencoderKL` integration is in [examples/monai_autoencoder_kl.py](../examples/monai_autoencoder_kl.py).
+
+```python
+import torch
+from lossless_fast_vol3d import (
+    accelerate_3d_vae,
+    configure_cuda_backend,
+    make_adamw,
+    optimize_inference,
+    optimize_perceptual_loss,
+    step_optimizer,
+)
+
+configure_cuda_backend(allow_tf32=False, cudnn_benchmark=True)  # guards PyTorch 2.7 Inductor cache
+
+model = build_your_3d_vae().cuda()
+accelerate_3d_vae(model)  # in-place; keeps exact state_dict keys and forward/FiLM hooks
+optimize_perceptual_loss(perceptual_loss)  # optional: 2.70x faster MONAI 2.5D PerceptualLoss
+optimizer = make_adamw(model.parameters(), lr=1e-4, amp=True)
+runner = torch.compile(model, fullgraph=True) if not torch.__version__.startswith("2.1.") else model
+
+x = torch.randn(2, 1, 112, 112, 112, device="cuda").to(memory_format=torch.channels_last_3d)
+with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+    recon = runner(x)
+    loss = (recon - x).abs().mean()
+loss.backward()
+step_optimizer(optimizer, model)  # aligns singleton stem grad strides for fused AdamW
+
+# Frozen inference (nearest + exact-boundary MAISI trilinear + streaming GroupNorm + optional CUDA graph)
+infer_runner = optimize_inference(model, device="cuda", cuda_graph=True, example_input=x)
+```
+
 ## Numerical equivalence scope
 
 - **Exact in real arithmetic**: `padded_nearest_3d` and `zero_save_adjoint` hold algebraically over the reals (verified to **0 ULP** in FP64 on integer operands in `tests/test_lossless_fast_vol3d.py`).
