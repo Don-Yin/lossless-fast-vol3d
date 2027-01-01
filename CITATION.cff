@@ -1,0 +1,101 @@
+cff-version: 1.2.0
+message: "If you use lossless-fast-vol3d, please cite this software."
+title: "lossless-fast-vol3d: Native NDHWC Triton GroupNorm+SiLU, zero-save-y replay, and exact 27/8 polyphase 3D VAE acceleration"
+type: software
+authors:
+  - family-names: Yin
+    given-names: Don
+    orcid: "https://orcid.org/0000-0002-8971-1057"
+    affiliation: "Department of Clinical Neurosciences, University of Cambridge"
+repository-code: "https://github.com/Don-Yin/lossless-fast-vol3d"
+url: "https://github.com/Don-Yin/lossless-fast-vol3d"
+license: MIT
+version: "0.2.1"
+date-released: "2027-01-01"
+abstract: >-
+  Standalone PyTorch and Triton acceleration library for 3D volumetric
+  variational autoencoders (ResVAE3D, MONAI AutoencoderKL, and AutoencoderKlMaisi).
+  Combines physical NDHWC fused GroupNorm+SiLU kernels (64-bit indexing and Chan
+  parallel FP32 variance reductions), zero-save-y activation replay across 3x3x3
+  convolutions, algebraically exact 27/8 nearest and exact-boundary trilinear
+  polyphase upsampling convolutions with CUDA Graph capture, and a single-pass
+  fused NHWC Triton 2.5D LPIPS perceptual loss, while preserving exact checkpoint
+  keys and registered module hooks.
+keywords:
+  - 3D VAE
+  - Triton
+  - PyTorch
+  - GroupNorm
+  - polyphase convolution
+  - channels_last_3d
+  - neuroimaging
+references:
+  - type: article
+    title: "Updating Formulae and a Pairwise Algorithm for Computing Sample Variances"
+    authors:
+      - family-names: Chan
+        given-names: Tony F.
+      - family-names: Golub
+        given-names: Gene H.
+      - family-names: LeVeque
+        given-names: Randall J.
+    year: 1979
+  - type: article
+    title: "Real-Time Single Image and Video Super-Resolution Using an Efficient Sub-Pixel Convolutional Neural Network"
+    authors:
+      - family-names: Shi
+        given-names: Wenzhe
+      - family-names: Caballero
+        given-names: Jose
+      - family-names: Huszar
+        given-names: Ferenc
+      - family-names: Totz
+        given-names: Johannes
+      - family-names: Aitken
+        given-names: Andrew P.
+      - family-names: Bishop
+        given-names: Rob
+      - family-names: Rueckert
+        given-names: Daniel
+      - family-names: Wang
+        given-names: Zehan
+    year: 2016
+    url: "https://arxiv.org/abs/1609.05158"
+  - type: article
+    title: "Checkerboard artifact free sub-pixel convolution: A note on sub-pixel convolution, resize convolution and convolution resize"
+    authors:
+      - family-names: Aitken
+        given-names: Andrew
+      - family-names: Ledig
+        given-names: Christian
+      - family-names: Theis
+        given-names: Lucas
+      - family-names: Caballero
+        given-names: Jose
+      - family-names: Wang
+        given-names: Zehan
+      - family-names: Shi
+        given-names: Wenzhe
+    year: 2017
+    url: "https://arxiv.org/abs/1707.02937"
+  - type: article
+    title: "Brain Imaging Generation with Latent Diffusion Models"
+    authors:
+      - family-names: Pinaya
+        given-names: Walter H. L.
+      - family-names: Tudosiu
+        given-names: Petru-Daniel
+      - family-names: Dafflon
+        given-names: Jessica
+      - family-names: Da Costa
+        given-names: Pedro F.
+      - family-names: Fernandez
+        given-names: Virginia
+      - family-names: Nachev
+        given-names: Parashkev
+      - family-names: Ourselin
+        given-names: Sebastien
+      - family-names: Cardoso
+        given-names: M. Jorge
+    year: 2022
+    url: "https://arxiv.org/abs/2209.07162"
