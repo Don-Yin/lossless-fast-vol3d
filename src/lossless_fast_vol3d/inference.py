@@ -533,17 +533,19 @@ def _wrapped_infer_kernels():
     return tuple(torch.library.wrap_triton(k) for k in _infer_kernels())
 
 
-def _launch_infer_idx(idx: int):
-    return _wrapped_infer_kernels()[idx] if (_MODERN and _is_compiling()) else _infer_kernels()[idx]
+def _launch_infer_idx(idx: int, *, wrapped: bool = False):
+    return _wrapped_infer_kernels()[idx] if (_MODERN and wrapped) else _infer_kernels()[idx]
 
 
-def _infer_gn_impl(
+def _infer_gn_raw(
     x: Tensor,
     w: Tensor,
     bias: Tensor,
     groups: int,
     eps: float,
     apply_silu: bool,
+    *,
+    wrapped: bool = False,
 ) -> Tensor:
     n, c, d, h, w_dim = x.shape
     s = d * h * w_dim
@@ -562,20 +564,31 @@ def _infer_gn_impl(
     rstd = torch.empty_like(mean)
     out = torch.empty_like(x)
 
-    _launch_infer_idx(0)[p_tiles, n](
+    _launch_infer_idx(0, wrapped=wrapped)[p_tiles, n](
         x, part_mean, part_m2, s, blocks_per_pid, num_blocks, c, b, p,
         num_warps=4, num_stages=2,
     )
-    _launch_infer_idx(1)[groups, n](
+    _launch_infer_idx(1, wrapped=wrapped)[groups, n](
         part_mean, part_m2, mean, rstd, eps, s, 1.0 / float(s * k),
         blocks_per_pid, p_tiles, c, k, b, pk,
         num_warps=4,
     )
-    _launch_infer_idx(2)[num_blocks, n](
+    _launch_infer_idx(2, wrapped=wrapped)[num_blocks, n](
         x, w, bias, mean, rstd, out, s, c, k, b, p, apply_silu,
         num_warps=4, num_stages=2,
     )
     return out
+
+
+def _infer_gn_impl(
+    x: Tensor,
+    w: Tensor,
+    bias: Tensor,
+    groups: int,
+    eps: float,
+    apply_silu: bool,
+) -> Tensor:
+    return _infer_gn_raw(x, w, bias, groups, eps, apply_silu, wrapped=True)
 
 
 _INFER_OP_REGISTERED = False
@@ -590,7 +603,7 @@ def _infer_gn_eager(
     apply_silu: bool,
 ) -> Tensor:
     with torch.cuda.device(x.device):
-        return _infer_gn_impl(x, w, bias, groups, eps, apply_silu)
+        return _infer_gn_raw(x, w, bias, groups, eps, apply_silu, wrapped=False)
 
 
 _infer_gn_op = _infer_gn_eager

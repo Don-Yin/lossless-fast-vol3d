@@ -27,7 +27,7 @@ from .kernels import (
 from .perceptual import optimize_perceptual_loss, perceptual_runtime_stats
 from .polyphase import PolyphaseNearestConv3d, fold_nearest_weight
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"
 
 __all__ = [
     "__version__",

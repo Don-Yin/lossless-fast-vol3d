@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lossless-fast-vol3d"
-version = "0.2.1"
+version = "0.2.2"
 description = "Lossless 3D volumetric VAE training, inference (nearest + trilinear polyphase, CUDA Graphs), and fused Triton 2.5D perceptual loss acceleration"
 readme = "README.md"
 requires-python = ">=3.10"

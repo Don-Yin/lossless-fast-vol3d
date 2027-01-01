@@ -11,7 +11,7 @@ repository-code: "https://github.com/Don-Yin/lossless-fast-vol3d"
 url: "https://github.com/Don-Yin/lossless-fast-vol3d"
 doi: "10.5281/zenodo.25865676"
 license: MIT
-version: "0.2.1"
+version: "0.2.2"
 date-released: "2027-01-01"
 abstract: >-
   Standalone PyTorch and Triton acceleration library for 3D volumetric

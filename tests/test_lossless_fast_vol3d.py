@@ -515,6 +515,43 @@ def test_maisi_resblock_and_standalone_gn_conversion_and_guards():
     h.remove()
 
 
+def test_eager_backward_single_saved_tensors_unpack_contract():
+    """Guard against accessing ctx.saved_tensors twice inside _Eager.backward (breaks use_reentrant=False checkpoint)."""
+    import inspect
+    from lossless_fast_vol3d.kernels import _Eager
+
+    src = inspect.getsource(_Eager.backward)
+    assert "saved_tensors" not in src, f"_Eager.backward must not touch ctx.saved_tensors directly: {src}"
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA and Triton")
+def test_non_reentrant_checkpoint_with_accelerated_maisi_block():
+    """Verify torch.utils.checkpoint(..., use_reentrant=False) works cleanly with _Eager backward."""
+    from torch.utils.checkpoint import checkpoint
+
+    torch.manual_seed(0)
+    blk = MaisiResBlock(32, 32, groups=8, save_mem=False).cuda().eval().requires_grad_(False)
+    ref = deepcopy(blk)
+    accelerate_3d_vae(blk, polyphase_upsample=False, zero_save_y=True, channels_last=True)
+
+    x_ref = torch.randn(1, 32, 8, 8, 8, device="cuda", requires_grad=True)
+    x_fast = x_ref.detach().clone().requires_grad_(True)
+
+    y_ref = checkpoint(ref, x_ref, use_reentrant=False, preserve_rng_state=False)
+    y_ref.square().mean().backward()
+
+    y_fast = checkpoint(
+        blk,
+        x_fast.to(memory_format=torch.channels_last_3d),
+        use_reentrant=False,
+        preserve_rng_state=False,
+    )
+    y_fast.square().mean().backward()
+
+    torch.testing.assert_close(y_fast.contiguous(), y_ref, atol=1e-4, rtol=1e-4)
+    torch.testing.assert_close(x_fast.grad, x_ref.grad, atol=1e-4, rtol=1e-4)
+
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA and Triton")
 @pytest.mark.parametrize("mode", ["norm_steering", "input_only", "bias_only", "conv_only"])
 @pytest.mark.parametrize("compile_mode", [False, True])
@@ -549,14 +586,15 @@ def test_cuda_frozen_backbone_backward_skips_replay_and_matches(mode, compile_mo
         run = torch.compile(run, fullgraph=True, dynamic=False, backend="aot_eager")
 
     replay_calls = 0
-    orig_replay = kernels_mod._replay
+    target_attr = "_replay" if compile_mode else "_replay_raw"
+    orig_replay = getattr(kernels_mod, target_attr)
 
     def _counting_replay(*args, **kwargs):
         nonlocal replay_calls
         replay_calls += 1
         return orig_replay(*args, **kwargs)
 
-    monkeypatch.setattr(kernels_mod, "_replay", _counting_replay)
+    monkeypatch.setattr(kernels_mod, target_attr, _counting_replay)
 
     y_fast = run(x_fast)
     if not compile_mode:

@@ -255,8 +255,8 @@ def _wrapped_kernels():
     return tuple(torch.library.wrap_triton(k) for k in _kernels())
 
 
-def _launch_idx(idx: int):
-    return _wrapped_kernels()[idx] if (_MODERN and _is_compiling()) else _kernels()[idx]
+def _launch_idx(idx: int, *, wrapped: bool = False):
+    return _wrapped_kernels()[idx] if (_MODERN and wrapped) else _kernels()[idx]
 
 
 def _replay_raw(
@@ -266,6 +266,8 @@ def _replay_raw(
     mean: Tensor,
     rstd: Tensor,
     out_dtype: torch.dtype | None = None,
+    *,
+    wrapped: bool = False,
 ) -> Tensor:
     n, s, c, k, b, p, t = _shape(x, mean.size(1))
     dtype = x.dtype if out_dtype is None else out_dtype
@@ -274,7 +276,7 @@ def _replay_raw(
         if dtype == x.dtype
         else torch.empty(x.shape, device=x.device, dtype=dtype, memory_format=_CL)
     )
-    _launch_idx(3)[t, n](
+    _launch_idx(3, wrapped=wrapped)[t, n](
         x, w, bias, mean, rstd, y, None, None, s,
         c, k, b, p, 0, num_warps=4, num_stages=2,
     )
@@ -282,7 +284,7 @@ def _replay_raw(
 
 
 def _replay_impl(x: Tensor, w: Tensor, bias: Tensor, mean: Tensor, rstd: Tensor) -> Tensor:
-    return _replay_raw(x, w, bias, mean, rstd)
+    return _replay_raw(x, w, bias, mean, rstd, wrapped=True)
 
 
 def _norm_raw(
@@ -292,6 +294,8 @@ def _norm_raw(
     groups: int,
     eps: float,
     out_dtype: torch.dtype | None = None,
+    *,
+    wrapped: bool = False,
 ) -> Tuple[Tensor, Tensor, Tensor]:
     n, s, c, k, b, p, t = _shape(x, groups)
     blocks_per_pid, p_tiles = _partition_tiles(t, k)
@@ -299,20 +303,20 @@ def _norm_raw(
     part_m2 = torch.empty_like(part_mean)
     mean = w.new_empty((n, groups))
     rstd = torch.empty_like(mean)
-    _launch_idx(0)[p_tiles, n](
+    _launch_idx(0, wrapped=wrapped)[p_tiles, n](
         x, part_mean, part_m2, s, blocks_per_pid, t, c, b, p, num_warps=4, num_stages=2,
     )
-    _launch_idx(1)[groups, n](
+    _launch_idx(1, wrapped=wrapped)[groups, n](
         part_mean, part_m2, mean, rstd, eps, s, 1.0 / float(s * k), blocks_per_pid, p_tiles,
         c, k, b, _pow2(p_tiles * k), num_warps=4,
     )
-    if _MODERN and _is_compiling() and (out_dtype is None or out_dtype == x.dtype):
+    if _MODERN and wrapped and (out_dtype is None or out_dtype == x.dtype):
         return _replay(x, w, bias, mean, rstd), mean, rstd
-    return _replay_raw(x, w, bias, mean, rstd, out_dtype=out_dtype), mean, rstd
+    return _replay_raw(x, w, bias, mean, rstd, out_dtype=out_dtype, wrapped=wrapped), mean, rstd
 
 
 def _norm_impl(x: Tensor, w: Tensor, bias: Tensor, groups: int, eps: float) -> Tuple[Tensor, Tensor, Tensor]:
-    return _norm_raw(x, w, bias, groups, eps)
+    return _norm_raw(x, w, bias, groups, eps, wrapped=True)
 
 
 def _norm_backward_raw(
@@ -360,12 +364,9 @@ def _norm_backward_impl(
 def _zero_impl(
     x: Tensor, w: Tensor, b: Tensor, kernel: Tensor, bias: Tensor, groups: int, eps: float,
 ) -> Tuple[Tensor, Tensor, Tensor]:
-    if _MODERN and _is_compiling():
-        y, mean, rstd = _norm(x, w, b, groups, eps)
-        if y.dtype != kernel.dtype:
-            y = y.to(kernel.dtype)
-        return F.conv3d(y, kernel, bias, padding=1), mean, rstd
-    y, mean, rstd = _norm_raw(x, w, b, groups, eps, out_dtype=kernel.dtype)
+    y, mean, rstd = _norm(x, w, b, groups, eps)
+    if y.dtype != kernel.dtype:
+        y = y.to(kernel.dtype)
     return F.conv3d(y, kernel, bias, padding=1), mean, rstd
 
 
@@ -375,17 +376,17 @@ def _save(ctx, inputs, output):
     ctx.save_for_backward(*inputs[:3], mean, rstd, inputs[3] if len(inputs) == 7 else None)
 
 
-def _backward(ctx, dout, _dm, _dr):
+def _backward(ctx, dout, _dm, _dr, *, eager: bool = False):
     x, w, b, mean, rstd, kernel = ctx.saved_tensors
     need_x, need_w, need_b = ctx.needs_input_grad[:3]
     need_dy = need_x or need_w or need_b
-    eager = not (_MODERN and _is_compiling())
+    use_eager = eager or not _MODERN
     if kernel is None:
         if not need_dy:
             return (None, None, None, None, None)
         dx, dw, db = (
             _norm_backward_raw(x, w, b, mean, rstd, dout, clone_db=False)
-            if eager
+            if use_eager
             else _norm_backward(x, w, b, mean, rstd, dout)
         )
         return (
@@ -401,7 +402,7 @@ def _backward(ctx, dout, _dm, _dr):
     if need_dk:
         y = (
             _replay_raw(x, w, b, mean, rstd, out_dtype=kernel.dtype)
-            if eager
+            if use_eager
             else _replay(x, w, b, mean, rstd).to(kernel.dtype)
         )
         dy, dk, dbias = torch.ops.aten.convolution_backward.default(
@@ -423,7 +424,7 @@ def _backward(ctx, dout, _dm, _dr):
         assert dy is not None
         dx, dw, db = (
             _norm_backward_raw(x, w, b, mean, rstd, dy, clone_db=False)
-            if eager
+            if use_eager
             else _norm_backward(x, w, b, mean, rstd, dy)
         )
         del dy
@@ -479,7 +480,9 @@ class _Eager(torch.autograd.Function):
 
     @staticmethod
     def forward(ctx, *inputs):
-        with torch.cuda.device(inputs[0].device):
+        device = inputs[0].device
+        ctx.device = device
+        with torch.cuda.device(device):
             if len(inputs) == 7:
                 x, w, b, kernel, bias, groups, eps = inputs
                 y, mean, rstd = _norm_raw(x, w, b, groups, eps, out_dtype=kernel.dtype)
@@ -492,8 +495,8 @@ class _Eager(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, *grads):
-        with torch.cuda.device(ctx.saved_tensors[0].device):
-            return _backward(ctx, *grads)
+        with torch.cuda.device(ctx.device):
+            return _backward(ctx, *grads, eager=True)
 
 
 def _validate_inputs(x: Tensor, weight: Tensor, bias: Tensor, num_groups: int) -> Tensor:
