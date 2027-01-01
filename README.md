@@ -2,6 +2,8 @@
 
 # lossless-fast-vol3d
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25865676.svg)](https://doi.org/10.5281/zenodo.25865676)
+
 Lossless 3D volumetric VAE acceleration for PyTorch and Triton — covering **training**, **frozen inference**, and **2.5D perceptual losses** with zero checkpoint key changes:
 
 - **3D VAE training (`accelerate_3d_vae`)**: native `NDHWC` fused `GroupNorm + SiLU` (64-bit indexing), zero-save-y activation replay across `3×3×3` convolutions (automatically skipping both replay and 3D `wgrad` when `Conv3d` weights are frozen for FiLM / GroupNorm steering / LoRA), exact `27/8` polyphase nearest-upsample convolutions, and full MONAI `AutoencoderKlMaisi` (`MaisiResBlock` + standalone `MaisiGroupNorm3D`) training support (**1.24–1.63×** faster and **-30.7% to -59.0%** VRAM vs compiled BF16 on ResVAE3D/Pinaya/AEKL; **4.36×** full-train / **5.21×** frozen-backbone steering and **-78.8%** VRAM on real MAISI `96³` A40 BF16 at FP32 grad cosine `0.9999999999`).
